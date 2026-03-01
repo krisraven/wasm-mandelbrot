@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Mandelbrot Fractal — C/WASM</title>
+        <style>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+            body {
+                font-family:
+                    system-ui,
+                    -apple-system,
+                    sans-serif;
+                background: #1a1a2e;
+                color: #e0e0e0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                padding: 20px;
+            }
+            h1 {
+                margin-bottom: 12px;
+                color: #00d4ff;
+            }
+            #controls {
+                display: flex;
+                gap: 12px;
+                align-items: center;
+                margin-bottom: 12px;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+            button {
+                padding: 8px 16px;
+                border: 1px solid #00d4ff;
+                background: transparent;
+                color: #00d4ff;
+                border-radius: 4px;
+                cursor: pointer;
+                font-size: 14px;
+            }
+            button:hover {
+                background: #00d4ff22;
+            }
+            label {
+                font-size: 14px;
+            }
+            input[type="range"] {
+                width: 120px;
+                vertical-align: middle;
+            }
+            #info {
+                font-size: 13px;
+                color: #aaa;
+                margin-bottom: 8px;
+                text-align: center;
+            }
+            canvas {
+                border: 1px solid #333;
+                cursor: crosshair;
+                display: block;
+            }
+            #status {
+                margin-top: 10px;
+                font-size: 13px;
+                color: #888;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Mandelbrot Fractal</h1>
+
+        <div id="controls">
+            <button id="zoomIn">Zoom In (2x)</button>
+            <button id="zoomOut">Zoom Out (2x)</button>
+            <button id="reset">Reset</button>
+            <button id="random">Random</button>
+            <label>
+                Iterations: <span id="iterLabel">200</span>
+                <input
+                    type="range"
+                    id="iterSlider"
+                    min="50"
+                    max="2000"
+                    step="50"
+                    value="200"
+                />
+            </label>
+        </div>
+
+        <div id="info">Click on the fractal to zoom into that point</div>
+        <canvas id="canvas" width="800" height="600"></canvas>
+        <div id="status">Loading WASM...</div>
+
+        <script>
+            const WIDTH = 800;
+            const HEIGHT = 600;
+
+            let centerX = -0.5;
+            let centerY = 0.0;
+            let zoom = 1.0;
+            let maxIter = 200;
+
+            const canvas = document.getElementById("canvas");
+            const ctx = canvas.getContext("2d");
+            const statusEl = document.getElementById("status");
+            const iterSlider = document.getElementById("iterSlider");
+            const iterLabel = document.getElementById("iterLabel");
+
+            const PAGE_SCALE = 1000000;
+
+            function renderFractal() {
+                const t0 = performance.now();
+                Module._render(
+                    WIDTH,
+                    HEIGHT,
+                    Math.round(centerX * PAGE_SCALE),
+                    Math.round(centerY * PAGE_SCALE),
+                    Math.round(zoom * PAGE_SCALE),
+                    maxIter,
+                );
+                const elapsed = (performance.now() - t0).toFixed(1);
+
+                const ptr = Module._get_buffer();
+                const pixels = new Uint8ClampedArray(
+                    Module.HEAPU8.buffer,
+                    ptr,
+                    WIDTH * HEIGHT * 4,
+                );
+                const imageData = new ImageData(pixels, WIDTH, HEIGHT);
+                ctx.putImageData(imageData, 0, 0);
+
+                statusEl.textContent = `Render: ${elapsed} ms | Center: (${centerX.toFixed(6)}, ${centerY.toFixed(6)}) | Zoom: ${zoom.toFixed(1)}x`;
+            }
+
+            document.getElementById("zoomIn").addEventListener("click", () => {
+                zoom *= 2;
+                renderFractal();
+            });
+
+            document.getElementById("zoomOut").addEventListener("click", () => {
+                zoom = Math.max(0.5, zoom / 2);
+                renderFractal();
+            });
+
+            document.getElementById("reset").addEventListener("click", () => {
+                centerX = -0.5;
+                centerY = 0.0;
+                zoom = 1.0;
+                maxIter = 200;
+                iterSlider.value = 200;
+                iterLabel.textContent = "200";
+                renderFractal();
+            });
+
+            // Interesting locations in the Mandelbrot set
+            const locations = [
+                { x: -0.7435669, y: 0.1314023, z: 200, iter: 500 },
+                { x: -0.16, y: 1.0405, z: 40, iter: 300 },
+                { x: -1.25066, y: 0.02012, z: 100, iter: 400 },
+                { x: 0.281717921, y: 0.5771052, z: 150, iter: 500 },
+                { x: -0.1011, y: 0.9563, z: 50, iter: 300 },
+                { x: -1.7497591, y: 0.0, z: 80, iter: 400 },
+                { x: -0.0452, y: -0.9868, z: 60, iter: 350 },
+                { x: 0.3750001, y: 0.2166845, z: 300, iter: 600 },
+            ];
+
+            document.getElementById("random").addEventListener("click", () => {
+                const loc =
+                    locations[Math.floor(Math.random() * locations.length)];
+                centerX = loc.x;
+                centerY = loc.y;
+                zoom = loc.z;
+                maxIter = loc.iter;
+                iterSlider.value = Math.min(2000, Math.max(50, maxIter));
+                iterLabel.textContent = maxIter;
+                renderFractal();
+            });
+
+            iterSlider.addEventListener("input", () => {
+                maxIter = parseInt(iterSlider.value);
+                iterLabel.textContent = maxIter;
+                renderFractal();
+            });
+
+            canvas.addEventListener("click", (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+
+                centerX = centerX + (px - WIDTH / 2) / (0.25 * zoom * WIDTH);
+                centerY = centerY + (py - HEIGHT / 2) / (0.25 * zoom * HEIGHT);
+                zoom *= 2;
+                renderFractal();
+            });
+
+            var Module = {
+                onRuntimeInitialized: function () {
+                    renderFractal();
+                },
+            };
+        </script>
+        <script src="mandelbrot.js"></script>
+    </body>
+</html>
